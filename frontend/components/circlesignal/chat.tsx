@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, ArrowDown, ChevronDown, Loader2, MessageCircle, RotateCw, Send, Users, WifiOff } from 'lucide-react'
-import { chatApi } from '@/lib/api/chat'
+import { adaptMessage, chatApi } from '@/lib/api/chat'
 import { describeError } from '@/lib/api/errors'
 import type { ChatMessage, Circle } from '@/lib/api/types'
 import { dayLabel, formatClock, groupByDay, isContinuation, mergeMessages } from '@/lib/chat/messages'
@@ -65,10 +65,13 @@ function Conversation({ circle, preview }: { circle: Circle; preview: boolean })
     if (preview || !history.data) return
     const live = createReconnectingStream({
       connect: handlers => {
-        try { return chatApi.subscribe(circle.id, handlers) }
+        try { return chatApi.subscribe(circle.id, handlers, messages.at(-1)?.id ?? '0') }
         catch { queueMicrotask(() => handlers.onError(true)); return () => {} }
       },
-      onEvent: () => { void history.mutate() },
+      onEvent: data => {
+        try { const row = JSON.parse(data); setLocal(current => mergeMessages(current, [adaptMessage(row)])) }
+        catch { /* Ignore malformed stream frames; the reconnect cursor recovers persisted messages. */ }
+      },
       onStatus: status => setStream(status),
     })
     streamRef.current = live

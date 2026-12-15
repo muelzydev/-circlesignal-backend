@@ -9,15 +9,15 @@ import { circlesApi } from '@/lib/api/circles'
 import { lendingApi } from '@/lib/api/lending'
 import { marketContextApi } from '@/lib/api/market-context'
 import { membersApi } from '@/lib/api/members'
-import type { ChatMessage, Circle, Invitation, LoanDetail, LoanOffer, LoanRequest, MarketContext, Member, MessagePage, Passport } from '@/lib/api/types'
+import { publicConfigApi, type PublicConfig } from '@/lib/api/public-config'
+import type { ChatMessage, Circle, LoanDetail, LoanOffer, LoanRequest, MarketContext, Member, MessagePage, Passport } from '@/lib/api/types'
 import * as fixtures from '@/components/circlesignal/fixtures'
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /**
- * Every loader is split into a preview branch (fixtures, only when explicitly enabled) and a live
- * branch that calls the fail-closed API modules. Live branches throw ContractUnavailableError until
- * the backend contract is integrated; they must never fall back to preview data.
+ * Each loader is split into an explicit preview branch and a live API branch. Live failures remain
+ * visible and never fall back to preview data.
  */
 async function load<T>(preview: () => T, live: () => Promise<T> | T): Promise<T> {
   if (previewMode) {
@@ -37,16 +37,16 @@ export function useCircles() {
   return useSWR<Circle[]>('circles', () => load(() => fixtures.circles, () => circlesApi.list()), options)
 }
 
+export function usePublicConfig() {
+  return useSWR<PublicConfig | null>(previewMode ? null : 'public-config', () => publicConfigApi.get(), { ...options, refreshInterval: 60_000 })
+}
+
 export function useCircle(circleId: string) {
   return useSWR<Circle | null>(['circle', circleId], () => load(() => fixtures.circles.find(circle => circle.id === circleId) ?? null, () => circlesApi.get(circleId)), options)
 }
 
 export function useMembers(circleId?: string) {
   return useSWR<Member[]>(['members', circleId ?? 'all'], () => load(() => fixtures.members, () => membersApi.list(circleId)), options)
-}
-
-export function useInvitations() {
-  return useSWR<Invitation[]>('invitations', () => load(() => fixtures.invitations, () => circlesApi.listInvitations()), options)
 }
 
 export function useMessages(circleId: string) {
@@ -69,20 +69,28 @@ export function useLoanRequests() {
 }
 
 export function useOffers(requestId: string | null) {
-  return useSWR<LoanOffer[]>(requestId ? ['offers', requestId] : null, () => load(() => fixtures.offers, () => lendingApi.listOffers(requestId)), options)
+  return useSWR<LoanOffer[]>(requestId ? ['offers', requestId] : null, () => load(() => fixtures.offers, () => lendingApi.listOffers(requestId!)), options)
 }
 
 export function useLoanDetail(loanId: string | null) {
-  return useSWR<LoanDetail | null>(loanId ? ['loan', loanId] : null, () => load(() => fixtures.loanDetail, () => lendingApi.getLoan(loanId)), options)
+  return useSWR<LoanDetail | null>(loanId ? ['loan', loanId] : null, () => load(() => fixtures.loanDetail, () => lendingApi.getLoan(loanId!)), options)
 }
 
 export function usePassport(enabled: boolean) {
-  return useSWR<Passport | null>(enabled ? 'passport' : null, () => load(() => fixtures.passport, () => membersApi.getPassport()), options)
+  return useSWR<Passport | null>(enabled ? 'passport' : null, () => load(() => fixtures.passport, async () => {
+    const profile = await membersApi.getProfile(); const circles = await circlesApi.list();
+    if (!circles.length) return null
+    return membersApi.getPassport(profile.id, circles[0].id)
+  }), options)
 }
 
 export function useMarketContext() {
   // Market figures are never fabricated, not even in preview mode.
-  return useSWR<MarketContext | null>('market-context', () => load(() => null, () => marketContextApi.getConsentedContext()), options)
+  return useSWR<MarketContext | null>('market-context', () => load(() => null, async () => {
+    const result = await marketContextApi.getMarket()
+    if (!result?.data) return null
+    return { token: result.data.token.name, symbol: result.data.token.symbol, estimatedUsd: `$${result.data.market.price}`, observedAt: result.capturedAt, raw: result }
+  }), options)
 }
 
 /** Preview mutations resolve locally and are never persisted. Live mutations fail closed. */

@@ -8,3 +8,5 @@ export type MarketSnapshot={id:string;circle_id:string;loan_request_id:string;so
 export type LoanStatus='ACCEPTED'|'FUNDED'|'REPAID'|'CANCELLED'
 export type Loan={id:string;status:LoanStatus;amount_raw:string;token_mint:string;mint_decimals:number;due_at:string;accepted_at:string;derivedStatus:LoanStatus|'OVERDUE'}
 export type TransferRecipe={loanId:string;operation:'funding'|'repayment';cluster:'devnet';rpcUrl:string;fromWallet:string;toWallet:string;mint:string;decimals:number;amountRaw:string;memo:string;instructions:{type:'SPL_TOKEN_TRANSFER_CHECKED';includeMemo:boolean};note:string}
+export type MemberLoan={id:string;request_id:string;borrower_id:string;lender_id:string;amount_raw:string;token_mint:string;mint_decimals:number;due_at:string;status:'ACCEPTED'|'FUNDED'|'REPAID'|'CANCELLED';derived_status:'ACCEPTED'|'FUNDED'|'REPAID'|'CANCELLED'|'OVERDUE';accepted_at:string;funded_at:string|null;repaid_at:string|null}
+export type MemberLoansResponse={loans:MemberLoan[];nextCursor:string|null}

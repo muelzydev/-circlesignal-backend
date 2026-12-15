@@ -21,6 +21,14 @@ export function kindFromStatus(status: number): ApiErrorKind {
 
 export function classifyError(error: unknown): ApiErrorKind {
   if (error instanceof ApiError) return error.kind
+  if (error && typeof error === 'object' && 'status' in error) {
+    const status = Number((error as { status: unknown }).status)
+    if (status === 0) return 'offline'
+    if (status === 401) return 'unauthenticated'
+    if (status === 403) return 'forbidden'
+    if (status === 404) return 'not-found'
+    if (status >= 500) return 'server'
+  }
   if (error instanceof Error && error.name === 'ContractUnavailableError') return 'contract-unavailable'
   // fetch() rejects with a TypeError when the server is unreachable or CORS blocks the response.
   if (error instanceof TypeError) return 'offline'

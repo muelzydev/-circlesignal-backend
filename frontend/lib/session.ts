@@ -28,7 +28,7 @@ export function canStartTransaction(input: { session: SessionState; backendReady
   if (input.preview) return { allowed: false, reason: 'Preview mode never prepares, signs or verifies real transactions.' }
   if (!isWalletConnected(input.session)) return { allowed: false, reason: 'Connect a Solana Devnet wallet first.' }
   if (!isAuthenticated(input.session)) return { allowed: false, reason: 'A connected wallet is not signed in. Authenticate with the backend first.' }
-  if (!input.backendReady) return { allowed: false, reason: 'Funding and repayment turn on once the backend contract is connected.' }
+  if (!input.backendReady) return { allowed: false, reason: 'Funding and repayment require a verified Devnet mint, token program and RPC capability.' }
   return { allowed: true, reason: '' }
 }
 

@@ -5,7 +5,9 @@ import { getWallets } from '@wallet-standard/app'
 import { hasDevnetAccount, supportsDevnet } from '@/lib/wallet'
 import { ChevronDown, CircleHelp, Compass, CreditCard, LayoutGrid, Menu, MessageCircle, Plus, Settings, Users, Wallet, X } from 'lucide-react'
 import { previewMode } from '@/lib/api/client'
-import { useCircles } from '@/lib/data/hooks'
+import { getSessionToken, setSessionToken } from '@/lib/api/client'
+import { authApi } from '@/lib/api/auth'
+import { useCircles, usePublicConfig } from '@/lib/data/hooks'
 import { isAuthenticated, type AuthStatus, type SessionState } from '@/lib/session'
 import { Overview } from './overview'
 import { Chat } from './chat'
@@ -35,9 +37,23 @@ export function CircleSignalApp() {
   const [welcomeOpen, setWelcomeOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const circles = useCircles()
+  const publicConfig = usePublicConfig()
   const session: SessionState = { walletAddress, auth }
 
-  const disconnect = useCallback(() => { setWalletAddress(''); setConnectedWallet(null); setAuth('unauthenticated') }, [])
+  const disconnect = useCallback(() => { if (getSessionToken()) void authApi.logout().catch(() => undefined); setSessionToken(null); setWalletAddress(''); setConnectedWallet(null); setAuth('unauthenticated') }, [])
+
+  useEffect(() => {
+    if (!walletAddress || !getSessionToken()) return
+    let active = true
+    void authApi.me().then(({ member }) => { if (active && member.wallet_address === walletAddress) setAuth('authenticated'); else if (active) { setSessionToken(null); setAuth('expired') } }).catch(() => { if (active) setAuth('expired') })
+    return () => { active = false }
+  }, [walletAddress])
+
+  useEffect(() => {
+    const expired = () => { setAuth('expired'); setNotice('Your backend session expired. Sign in again to continue.') }
+    window.addEventListener('circlesignal:session-expired', expired)
+    return () => window.removeEventListener('circlesignal:session-expired', expired)
+  }, [])
 
   useEffect(() => {
     if (!connectedWallet || !walletAddress) return
@@ -72,7 +88,7 @@ export function CircleSignalApp() {
     </aside>
     {mobileMenu && <button className="sidebar-scrim" aria-label="Close navigation" onClick={() => setMobileMenu(false)}/>}
     <div className="main-shell">
-      <header className="topbar"><div className="topbar-left"><button className="icon-button menu-button" aria-label="Open navigation" onClick={() => setMobileMenu(true)}><Menu size={21}/></button><span className="breadcrumb">Workspace <span>/</span> <strong>{view === 'Circle' ? 'Circle details' : view}</strong></span></div><div className="topbar-actions"><span className="preview-pill">{previewMode ? 'PREVIEW MODE' : 'BACKEND NOT CONNECTED'}</span><button className="wallet-button" onClick={() => setWalletOpen(true)}><Wallet size={16}/><span>{walletAddress ? `${walletAddress.slice(0, 4)}…${walletAddress.slice(-4)}` : 'Connect wallet'}</span>{walletAddress && <span className={`auth-dot ${isAuthenticated(session) ? 'ok' : ''}`} aria-label={isAuthenticated(session) ? 'Authenticated' : 'Not authenticated'}/>}</button></div></header>
+      <header className="topbar"><div className="topbar-left"><button className="icon-button menu-button" aria-label="Open navigation" onClick={() => setMobileMenu(true)}><Menu size={21}/></button><span className="breadcrumb">Workspace <span>/</span> <strong>{view === 'Circle' ? 'Circle details' : view}</strong></span></div><div className="topbar-actions"><span className="preview-pill">{previewMode ? 'PREVIEW MODE' : publicConfig.isLoading ? 'CHECKING BACKEND' : publicConfig.error ? 'BACKEND UNAVAILABLE' : publicConfig.data?.cluster === 'devnet' ? 'DEVNET BACKEND READY' : 'BACKEND CONFIG INVALID'}</span><button className="wallet-button" onClick={() => setWalletOpen(true)}><Wallet size={16}/><span>{walletAddress ? `${walletAddress.slice(0, 4)}…${walletAddress.slice(-4)}` : 'Connect wallet'}</span>{walletAddress && <span className={`auth-dot ${isAuthenticated(session) ? 'ok' : ''}`} aria-label={isAuthenticated(session) ? 'Authenticated' : 'Not authenticated'}/>}</button></div></header>
       {notice && <div className="notice" role="status"><span>{notice}</span><button onClick={() => setNotice('')} aria-label="Dismiss notice"><X size={16}/></button></div>}
       <main className={`main-content ${view === 'Messages' ? 'chat-content' : ''}`}>
         {view === 'Overview' && <Overview go={go} openCircle={openCircle} openChat={openChat} preview={previewMode}/>}

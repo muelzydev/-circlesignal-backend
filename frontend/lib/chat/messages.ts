@@ -11,7 +11,12 @@ export function mergeMessages<T extends MessageLike>(existing: readonly T[], inc
     }
     byKey.set(key(message), message)
   }
-  return [...byKey.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id))
+  return [...byKey.values()].sort((a, b) => {
+    const time = Date.parse(a.createdAt) - Date.parse(b.createdAt)
+    if (time) return time
+    if (/^\d+$/.test(a.id) && /^\d+$/.test(b.id)) return BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0
+    return a.id.localeCompare(b.id)
+  })
 }
 
 export function dayKey(iso: string): string {

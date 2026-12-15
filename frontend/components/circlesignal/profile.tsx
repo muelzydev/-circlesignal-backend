@@ -5,8 +5,10 @@ import { ArrowRight, BadgeCheck, CheckCircle2, Circle as CircleIcon, Server, Shi
 import { apiConfig, apiBaseUrl, contractIntegrated } from '@/lib/api/client'
 import { evaluateApiConfig, type ApiConfig } from '@/lib/api/config'
 import { usePassport } from '@/lib/data/hooks'
+import { membersApi } from '@/lib/api/members'
+import type { Profile } from '@/lib/api/auth'
 import { isAuthenticated, isWalletConnected, type SessionState } from '@/lib/session'
-import { Avatar, EmptyState, ErrorState, Heading, LoadingState, PreviewTag } from './states'
+import { Avatar, EmptyState, ErrorState, Field, Heading, LoadingState, PreviewTag } from './states'
 import { RepaymentContext } from './lending'
 
 const short = (address: string, head = 6, tail = 4) => `${address.slice(0, head)}…${address.slice(-tail)}`
@@ -22,12 +24,19 @@ function IdentityStatus({ session }: { session: SessionState }) {
 export function ProfileView({ preview, session, openWallet }: { preview: boolean; session: SessionState; openWallet: () => void }) {
   const authenticated = isAuthenticated(session)
   const passport = usePassport(authenticated || preview)
+  const [profile, setProfile] = useState<Profile | null>(null)
+  const [displayName, setDisplayName] = useState('')
+  const [profileError, setProfileError] = useState('')
+  const [saving, setSaving] = useState(false)
+  useEffect(() => { let active = true; if (authenticated) void membersApi.getProfile().then(member => { if (active) { setProfile(member); setDisplayName(member.display_name) } }).catch(() => { if (active) setProfileError('Could not load your profile.') }); return () => { active = false } }, [authenticated])
+  async function saveProfile(event: React.FormEvent) { event.preventDefault(); setSaving(true); setProfileError(''); try { const updated = await membersApi.updateProfile({ displayName }); setProfile(updated) } catch (error) { setProfileError(error instanceof Error ? error.message : 'Could not update your profile.') } finally { setSaving(false) } }
   return <div className="page-wrap">
     <Heading eyebrow="YOUR SPACE" title="Your profile" description="A little bit about you, for the people in your circles."/>
-    <div className="profile-card"><Avatar initials={session.walletAddress ? session.walletAddress.slice(0, 2).toUpperCase() : 'YO'} tone="slate" size="profile-avatar"/>
-      <div><h2>{authenticated ? 'Your profile' : 'Not signed in'}</h2><p>{session.walletAddress ? short(session.walletAddress, 8, 6) : 'Connect a wallet to get started.'}</p><span className={`soft-badge ${authenticated ? 'badge-ok' : ''}`}>{authenticated ? 'AUTHENTICATED' : session.walletAddress ? 'CONNECTED · NOT AUTHENTICATED' : 'NOT CONNECTED'}</span></div>
+    <div className="profile-card"><Avatar initials={profile?.display_name ? profile.display_name.slice(0, 2).toUpperCase() : session.walletAddress ? session.walletAddress.slice(0, 2).toUpperCase() : 'YO'} tone="slate" size="profile-avatar"/>
+      <div><h2>{authenticated ? profile?.display_name || 'Your profile' : 'Not signed in'}</h2><p>{session.walletAddress ? short(session.walletAddress, 8, 6) : 'Connect a wallet to get started.'}</p><span className={`soft-badge ${authenticated ? 'badge-ok' : ''}`}>{authenticated ? 'AUTHENTICATED' : session.walletAddress ? 'CONNECTED · NOT AUTHENTICATED' : 'NOT CONNECTED'}</span></div>
       <button className="outline-button" onClick={openWallet}><Wallet size={16}/> {session.walletAddress ? 'Manage wallet' : 'Connect wallet'}</button>
     </div>
+    {authenticated && <form className="settings-card form-stack" onSubmit={saveProfile}><h2>Profile details</h2><Field htmlFor="profile-display-name" label="Display name"><input id="profile-display-name" value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={60} required/></Field>{profileError && <p className="error-text" role="alert">{profileError}</p>}<button className="primary-button" disabled={saving || displayName.trim().length < 1}>{saving ? 'Saving…' : 'Save profile'}</button></form>}
     <div className="profile-grid">
       <section className="aside-card passport-card" aria-labelledby="passport-title"><div className="aside-heading"><div><h2 id="passport-title">Repayment passport</h2><p>Your record within one community — not a universal credit score.</p></div><BadgeCheck size={20}/></div>
         {!authenticated && !preview ? <EmptyState icon={<BadgeCheck size={22}/>} title="Sign in to see your passport" description="Your passport is built only from verified repayments in your circles."/>

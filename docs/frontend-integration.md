@@ -1,6 +1,6 @@
 # CircleSignal frontend integration V0
 
-Base URL defaults to `http://127.0.0.1:8787`; prefix every endpoint with `/api/v1`. Authenticate with the wallet challenge, then send `Authorization: Bearer <token>`. The bearer token is a session credential; do not store or expose server secrets. Wallet signatures for sign-in do not approve transfers.
+Set `NEXT_PUBLIC_API_BASE_URL` to a browser-reachable URL that already includes `/api/v1` (local example: `http://127.0.0.1:8787/api/v1`). The client strips a duplicate `/api/v1` suffix when joining paths. Authenticate with the wallet challenge, then send `Authorization: Bearer <token>`. The bearer token is kept in session storage and is a session credential; do not store or expose server secrets. Wallet signatures for sign-in do not approve transfers.
 
 ## Sign-in
 
@@ -16,6 +16,8 @@ Load latest messages with `GET /circles/{circleId}/messages?limit=50`. Older pag
 ## Lending and Devnet
 
 Request and amount values use base-unit integer strings. Read `GET /config/public` before showing transfer UI. Build and display the prepared `TransferChecked` and memo recipe returned by `/loans/{loanId}/{funding|repayment}/transaction`; only the selected wallet signs. Submit the returned signature to `/verify`. This is Devnet only and test tokens have no monetary value. Loan terms remain offchain records.
+
+The authenticated member loan listing is `GET /me/loans?role=borrower|lender|either&status=ACCEPTED|FUNDED|REPAID|CANCELLED&limit=50&cursor=…`. It returns `{ loans, nextCursor }`; use the cursor for the next page. Loan offers contain only `amountRaw` and `proposedDueAt`; no interest or installment schedule is supported.
 
 ## Market context
 

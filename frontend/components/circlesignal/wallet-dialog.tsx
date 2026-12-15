@@ -4,12 +4,15 @@ import { useEffect, useState } from 'react'
 import { getWallets } from '@wallet-standard/app'
 import { AlertCircle, CheckCircle2, Circle as CircleIcon, ExternalLink, KeyRound, Wallet } from 'lucide-react'
 import { authApi } from '@/lib/api/auth'
+import { setSessionToken } from '@/lib/api/client'
+import { getSessionToken } from '@/lib/api/client'
 import { describeError } from '@/lib/api/errors'
 import type { AuthStatus } from '@/lib/session'
-import { supportsDevnet } from '@/lib/wallet'
+import { encodeBase58, supportsDevnet } from '@/lib/wallet'
 import { Modal } from './states'
 
 export type WalletInfo = ReturnType<ReturnType<typeof getWallets>['get']>[number]
+
 
 type WalletDialogProps = {
   address: string
@@ -46,7 +49,7 @@ export function WalletDialog({ address, setAddress, auth, setAuth, connectedWall
       if (!account) throw new Error('This wallet did not return an account that supports Solana Devnet. Mainnet and testnet accounts are not accepted.')
       setConnectedWallet(wallet)
       setAddress(account.address)
-      setAuth('unauthenticated')
+      setAuth(getSessionToken() ? 'authenticating' : 'unauthenticated')
     } catch (err) { setError(err instanceof Error ? err.message : 'Wallet connection was cancelled or failed.') }
     finally { setBusy(false) }
   }
@@ -56,8 +59,17 @@ export function WalletDialog({ address, setAddress, auth, setAuth, connectedWall
     if (preview) { setError('Preview mode never signs you in. Authentication requires the live backend.'); return }
     setBusy(true); setAuth('authenticating')
     try {
-      // The challenge/signature exchange is defined by the backend contract; this fails closed until then.
-      await authApi.requestChallenge(address)
+      if (!connectedWallet) throw new Error('Connect a Devnet wallet first.')
+      const signFeature = connectedWallet.features['solana:signMessage'] as { signMessage: (input: { account: { address: string; publicKey: Uint8Array; chains: readonly string[]; features: readonly string[] }; message: Uint8Array }) => Promise<readonly { signature: Uint8Array }[]> } | undefined
+      if (!signFeature?.signMessage) throw new Error('This wallet cannot sign authentication messages. Choose a wallet with Solana message-signing support.')
+      const account = connectedWallet.accounts.find(item => item.address === address && supportsDevnet(item.chains))
+      if (!account) throw new Error('The connected Devnet account is no longer available.')
+      const { challenge } = await authApi.requestChallenge(address)
+      const signed = await signFeature.signMessage({ account: account as typeof connectedWallet.accounts[number] & { publicKey: Uint8Array }, message: new TextEncoder().encode(challenge.message) })
+      const signature = signed[0]?.signature
+      if (!signature?.length) throw new Error('The wallet did not return a message signature.')
+      await authApi.submitSignature({ walletAddress: address, nonce: challenge.nonce, signature: encodeBase58(signature) })
+      setAuth('authenticated')
     } catch (err) { setAuth('unauthenticated'); setError(describeError(err).description) }
     finally { setBusy(false) }
   }
