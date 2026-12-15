@@ -1,0 +1,321 @@
+openapi: 3.1.0
+info:
+  title: CircleSignal Backend API
+  version: 0.1.0
+  description: Authenticated private circles, persistent chat, offchain loan records, user-signed Devnet transfers and optional CoinGecko market context.
+servers:
+  - url: http://127.0.0.1:8787/api/v1
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      security: []
+      responses:
+        '200': {description: Health and UTC server timestamp}
+  /config/public:
+    get:
+      security: []
+      responses:
+        '200': {description: Public Devnet and feature capability configuration}
+  /auth/challenge:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [walletAddress]
+              properties:
+                walletAddress: {type: string, description: Base58 Solana public key}
+      responses:
+        '201': {description: Single-use wallet challenge}
+        '400': {description: Invalid wallet}
+        '403': {description: Origin is not allowlisted}
+  /auth/verify:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [walletAddress, nonce, signature]
+              properties:
+                walletAddress: {type: string}
+                nonce: {type: string}
+                signature: {type: string, description: Base58 Ed25519 signature over exact challenge message}
+      responses:
+        '200': {description: Bearer session and member profile}
+        '400': {description: Invalid request}
+        '401': {description: Invalid, expired or used challenge}
+  /auth/logout:
+    post:
+      responses:
+        '204': {description: Session revoked until JWT expiration}
+  /me:
+    get:
+      responses:
+        '200': {description: Authenticated member}
+    patch:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName: {type: string, minLength: 1, maxLength: 60}
+                avatarUrl: {type: [string, 'null'], format: uri}
+      responses:
+        '200': {description: Updated member}
+  /circles:
+    get:
+      responses:
+        '200': {description: Active circle memberships}
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, minLength: 2, maxLength: 80}
+                description: {type: string, maxLength: 1000}
+      responses:
+        '201': {description: Circle created}
+  /circles/{circleId}:
+    parameters: [{$ref: '#/components/parameters/circleId'}]
+    get:
+      responses:
+        '200': {description: Circle details}
+        '404': {description: Missing or not a member}
+  /circles/{circleId}/members:
+    parameters: [{$ref: '#/components/parameters/circleId'}]
+    get:
+      responses:
+        '200': {description: Active circle members}
+        '404': {description: Missing or not a member}
+  /circles/{circleId}/invitations:
+    parameters: [{$ref: '#/components/parameters/circleId'}]
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expiresInHours: {type: integer, minimum: 1, maximum: 720, default: 72}
+                maxUses: {type: integer, minimum: 1, maximum: 100, default: 1}
+      responses:
+        '201': {description: One-time invitation code}
+        '403': {description: Owner role required}
+  /invitations/{inviteCode}/join:
+    parameters: [{name: inviteCode, in: path, required: true, schema: {type: string}}]
+    post:
+      responses:
+        '200': {description: Joined circle}
+        '404': {description: Invalid, expired or exhausted invitation}
+  /circles/{circleId}/messages:
+    parameters: [{$ref: '#/components/parameters/circleId'}]
+    get:
+      parameters:
+        - {name: before, in: query, schema: {type: string, pattern: '^[0-9]+$'}}
+        - {name: after, in: query, schema: {type: string, pattern: '^[0-9]+$'}}
+        - {name: cursor, in: query, schema: {type: string, description: 'Legacy alias for before'}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200': {description: Persistent messages in ascending order; after returns newer messages}
+        '400': {description: Invalid cursor}
+        '404': {description: Missing or not a member}
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientMessageId, content]
+              properties:
+                clientMessageId: {type: string, format: uuid}
+                content: {type: string, minLength: 1, maxLength: 4000}
+      responses:
+        '201': {description: New persistent message}
+        '200': {description: Duplicate idempotency key returned existing message; no duplicate inserted}
+        '404': {description: Missing or not a member}
+  /circles/{circleId}/messages/stream:
+    parameters: [{$ref: '#/components/parameters/circleId'}]
+    get:
+      description: >-
+        Authenticated SSE. event: message includes the persisted message ID in the SSE id field and complete message JSON in data. Sends retry: 3000 and keepalive comments. After reconnect fetch messages with after=<last message ID> and merge by ID. Stream closes on membership revocation or backpressure.
+      responses:
+        '200': {description: text/event-stream}
+        '404': {description: Missing or not a member}
+  /circles/{circleId}/loan-requests:
+    parameters: [{$ref: '#/components/parameters/circleId'}]
+    get:
+      responses:
+        '200': {description: Circle-visible loan requests}
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountRaw, tokenMint, mintDecimals, dueAt]
+              properties:
+                amountRaw: {type: string, pattern: '^[1-9][0-9]{0,19}$'}
+                tokenMint: {type: string, minLength: 32, maxLength: 44}
+                mintDecimals: {type: integer, minimum: 0, maximum: 18}
+                dueAt: {type: string, format: date-time}
+                description: {type: string, maxLength: 1000}
+      responses:
+        '201': {description: Request created}
+        '400': {description: Invalid or unsupported token}
+        '503': {description: Devnet token is not configured and verified}
+  /loan-requests/{requestId}:
+    parameters: [{$ref: '#/components/parameters/requestId'}]
+    get:
+      responses:
+        '200': {description: Circle-visible request}
+        '404': {description: Missing or not a member}
+  /loan-requests/{requestId}/offers:
+    parameters: [{$ref: '#/components/parameters/requestId'}]
+    get:
+      responses:
+        '200': {description: Borrower-visible offers}
+        '403': {description: Borrower only}
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountRaw, proposedDueAt]
+              properties:
+                amountRaw: {type: string, pattern: '^[1-9][0-9]{0,19}$'}
+                proposedDueAt: {type: string, format: date-time}
+      responses:
+        '201': {description: Offer created}
+        '409': {description: Request expired or closed}
+  /loan-requests/{requestId}/cancel:
+    parameters: [{$ref: '#/components/parameters/requestId'}]
+    post:
+      responses:
+        '200': {description: Request cancelled}
+        '403': {description: Borrower only}
+        '409': {description: Invalid lifecycle state}
+  /offers/{offerId}/accept:
+    parameters: [{name: offerId, in: path, required: true, schema: {type: string, format: uuid}}]
+    post:
+      responses:
+        '201': {description: Accepted offer and created loan}
+        '409': {description: Expired or already accepted request}
+  /me/loans:
+    get:
+      parameters:
+        - {name: role, in: query, schema: {type: string, enum: [borrower, lender, either]}}
+        - {name: status, in: query, schema: {type: string, enum: [ACCEPTED, FUNDED, REPAID, CANCELLED]}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Authenticated member loans}
+  /loans/{loanId}:
+    parameters: [{$ref: '#/components/parameters/loanId'}]
+    get:
+      responses:
+        '200': {description: Loan terms and derived overdue state}
+        '404': {description: Missing or not a member}
+  /loans/{loanId}/funding/transaction:
+    parameters: [{$ref: '#/components/parameters/loanId'}]
+    post:
+      responses:
+        '200': {description: Transfer recipe for lender wallet to build and sign}
+        '403': {description: Selected lender wallet required}
+        '503': {description: Verified Devnet token unavailable}
+  /loans/{loanId}/funding/verify:
+    parameters: [{$ref: '#/components/parameters/loanId'}]
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signature]
+              properties: {signature: {type: string, minLength: 80, maxLength: 100}}
+      responses:
+        '200': {description: Backend-verified Devnet funding}
+        '409': {description: Invalid state or duplicate signature}
+        '422': {description: Failed or mismatched transaction}
+  /loans/{loanId}/repayment/transaction:
+    parameters: [{$ref: '#/components/parameters/loanId'}]
+    post:
+      responses:
+        '200': {description: Transfer recipe for borrower wallet to build and sign}
+        '403': {description: Borrower wallet required}
+  /loans/{loanId}/repayment/verify:
+    parameters: [{$ref: '#/components/parameters/loanId'}]
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signature]
+              properties: {signature: {type: string, minLength: 80, maxLength: 100}}
+      responses:
+        '200': {description: Backend-verified repayment}
+        '409': {description: Invalid state or duplicate signature}
+        '422': {description: Failed or mismatched transaction}
+  /members/{memberId}/passport:
+    get:
+      parameters:
+        - {name: memberId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: circleId, in: query, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Circle-specific verified repayment statistics}
+  /market-context:
+    get:
+      responses:
+        '200': {description: Normalized CoinGecko token market data, source attribution and timestamps}
+        '503': {description: Provider unauthorized, unavailable or token unsupported; no fabricated data}
+  /market-context/share:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [circleId, loanRequestId]
+              properties:
+                circleId: {type: string, format: uuid}
+                loanRequestId: {type: string, format: uuid}
+      responses:
+        '201': {description: Borrower-consented CoinGecko disclosure snapshot}
+        '403': {description: Only the request borrower may disclose}
+        '503': {description: Provider unavailable; no disclosure created}
+  /circles/{circleId}/market-context:
+    parameters: [{$ref: '#/components/parameters/circleId'}]
+    get:
+      parameters:
+        - {name: loanRequestId, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Disclosed CoinGecko snapshots for active circle members}
+        '404': {description: Missing or not a member}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    circleId: {name: circleId, in: path, required: true, schema: {type: string, format: uuid}}
+    requestId: {name: requestId, in: path, required: true, schema: {type: string, format: uuid}}
+    loanId: {name: loanId, in: path, required: true, schema: {type: string, format: uuid}}

@@ -1,0 +1,10 @@
+export type ApiError={error:{code:string;message:string}}
+export type Message={id:string;circle_id:string;sender_id:string;content:string;created_at:string;edited_at:string|null;wallet_address:string;display_name:string;avatar_url:string|null;client_message_id?:string}
+export type MessageCreate={clientMessageId:string;content:string}
+export type MessagePage={messages:Message[];nextCursor:string|null;nextAfterCursor:string|null}
+export type CoinMarketContext={token:{coinGeckoId:string;name:string;symbol:string;network:'solana'};market:{currency:'usd';price:number;marketCap:number|null;volume24h:number|null;high24h:number|null;low24h:number|null;change24hPercent:number|null};providerUpdatedAt:string;fetchedAt:string}
+export type MarketContextResponse={status:'available'|'stale';source:'CoinGecko';attribution:'Market data by CoinGecko.';capturedAt:string;fetchedAt:string;ageSeconds:number;stale:boolean;data:CoinMarketContext;disclaimer:'Market information is not a credit score, proof of available funds or a guarantee of repayment.'}
+export type MarketSnapshot={id:string;circle_id:string;loan_request_id:string;source:'CoinGecko';captured_at:string;disclosed_to_circle:true;data_json:CoinMarketContext}
+export type LoanStatus='ACCEPTED'|'FUNDED'|'REPAID'|'CANCELLED'
+export type Loan={id:string;status:LoanStatus;amount_raw:string;token_mint:string;mint_decimals:number;due_at:string;accepted_at:string;derivedStatus:LoanStatus|'OVERDUE'}
+export type TransferRecipe={loanId:string;operation:'funding'|'repayment';cluster:'devnet';rpcUrl:string;fromWallet:string;toWallet:string;mint:string;decimals:number;amountRaw:string;memo:string;instructions:{type:'SPL_TOKEN_TRANSFER_CHECKED';includeMemo:boolean};note:string}

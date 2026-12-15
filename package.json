@@ -1,0 +1,39 @@
+{
+  "name": "circlesignal-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/src/index.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run test/core.test.ts test/loan-lifecycle.test.ts test/test-db-guard.test.ts",
+    "migrate": "tsx scripts/migrate.ts",
+    "test:postgres": "node scripts/run-postgres-tests.mjs",
+    "migrate:test": "node scripts/require-test-database.mjs && node scripts/migrate-test.mjs"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.1.0",
+    "@fastify/helmet": "^13.0.2",
+    "@fastify/rate-limit": "^10.3.0",
+    "@solana/kit": "8.3.0",
+    "bs58": "^6.0.0",
+    "dotenv": "^17.2.2",
+    "fastify": "^5.6.0",
+    "jose": "^6.1.0",
+    "pg": "^8.16.3",
+    "tweetnacl": "^1.0.3",
+    "zod": "^4.1.11"
+  },
+  "devDependencies": {
+    "@types/node": "^24.5.2",
+    "@types/pg": "^8.15.5",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4"
+  }
+}
